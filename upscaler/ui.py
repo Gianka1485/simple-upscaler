@@ -1,9 +1,10 @@
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from PIL import Image
 from tkinter import filedialog, messagebox
 import customtkinter as ct
 from tkinterdnd2 import COPY, DND_FILES, REFUSE_DROP, TkinterDnD
-from .images import EXTENSIONS, Picture, export, plan
+from .images import EXTENSIONS, Picture, export, plan, preview
 
 INK, MUTED, PAPER = "#282541", "#605F75", "#FAF9FE"
 LILAC, MINT, PURPLE = "#EBE6FF", "#CCF4E6", "#6251B6"
@@ -28,17 +29,37 @@ class App:
         self.pool = ThreadPoolExecutor(max_workers=1)
         self.controls = []
 
+        # The two frames occupy adjacent columns in the same grid row.
+        self.build_preview(root)
+        self.build_settings(root)
+        self.refresh()
+
+        # Accept drops anywhere in the window, including over the preview.
+        root.drop_target_register(DND_FILES)
+        root.dnd_bind("<<DropEnter>>", self.enter)
+        root.dnd_bind("<<DropLeave>>", self.leave)
+        root.dnd_bind("<<Drop>>", self.receive)
+
+    def build_preview(self, root):
+        panel = ct.CTkFrame(root, fg_color="white", corner_radius=20)
+        panel.grid(row=0, column=0, padx=(20, 8), pady=20, sticky="nsew")
+        panel.grid_rowconfigure(1, weight=1)
+        self.caption = self.label(panel, "Image preview", 15, True)
+        self.caption.grid(row=0, padx=18, pady=(12, 6), sticky="w")
+        self.drop = self.button(panel, "Select or drop images", self.pick, 396, LILAC, 336)
+        self.drop.grid(row=1, padx=16, sticky="nsew")
+        self.drop.configure(compound="top", font=("Segoe UI", 15, "bold"),
+                            hover_color="#E1DAFF")
+        self.details = self.label(panel, "PNG   ·   JPG   ·   WebP   ·   BMP")
+        self.details.grid(row=2, pady=(6, 10))
+
+    def build_settings(self, root):
         body = ct.CTkFrame(root, fg_color=PAPER, corner_radius=0)
-        body.pack(padx=26, pady=20)
-        body.grid_columnconfigure(0, minsize=470)
+        body.grid(row=0, column=1, padx=(14, 24), pady=24, sticky="nsew")
+        body.grid_columnconfigure(0, minsize=400)
+        body.grid_rowconfigure(3, weight=1)
         self.label(body, "Simple Upscaler", 26, True).grid(row=0, sticky="w")
         self.label(body, "Exact pixel scaling   /   PNG output", 13).grid(row=1, sticky="w")
-        self.drop = self.button(body, "Select or drop images", self.pick, 470, LILAC, 96)
-        self.drop.grid(row=2, sticky="ew", pady=(14, 3))
-        self.drop.configure(font=("Segoe UI", 16, "bold"), hover_color="#E1DAFF")
-        self.details = self.label(body, "PNG   ·   JPG   ·   WebP   ·   BMP")
-        self.details.grid(row=3)
-
         row = self.row(body, 4)
         self.label(row, "Scale", 15, True).pack(side="left")
         self.plus = self.button(row, "+", lambda: self.change(1), 42)
@@ -70,17 +91,24 @@ class App:
         self.location.pack(side="left")
         self.button(row, "Browse…", self.browse, 90, MINT).pack(side="right")
         self.button(row, "Reset", self.reset, 62, LILAC).pack(side="right", padx=6)
-        self.run = self.button(body, "Upscale", self.start, 470, PURPLE, 46)
+        self.run = self.button(body, "Upscale", self.start, 400, PURPLE, 46)
         self.run.configure(text_color="white", hover_color="#51429E",
                            text_color_disabled="#F9F7FF")
         self.run.grid(row=9, sticky="ew", pady=(22, 4))
         self.status = self.label(body, "Choose images to get started.")
         self.status.grid(row=10)
-        self.refresh()
-        root.drop_target_register(DND_FILES)
-        root.dnd_bind("<<DropEnter>>", self.enter)
-        root.dnd_bind("<<DropLeave>>", self.leave)
-        root.dnd_bind("<<Drop>>", self.receive)
+
+    def show_preview(self):
+        # Only load a thumbnail when the current file changes.
+        picture = self.pictures[self.index]
+        self.caption.configure(text=shorten(picture.path.name, 36))
+        try:
+            thumbnail = preview(picture.path)
+            image = ct.CTkImage(light_image=thumbnail, size=thumbnail.size)
+            self.drop.configure(image=image)
+        except (OSError, ValueError, Image.DecompressionBombError):
+            self.drop.configure(image=None)
+            self.caption.configure(text="Preview unavailable")
 
     def label(self, parent, text, size=13, bold=False):
         return ct.CTkLabel(parent, text=text, text_color=INK if bold else MUTED,
@@ -106,7 +134,7 @@ class App:
         return COPY
 
     def leave(self, event):
-        self.drop.configure(hover_color="#E1DAFF")
+        self.drop.configure(fg_color=LILAC, hover_color="#E1DAFF")
         self.refresh()
         return COPY
 
@@ -135,7 +163,7 @@ class App:
                 errors.append(f"{path.name} — {error}")
         if items:
             self.pictures, self.index = items, 0
-            self.load_name()
+            self.load_picture()
         if errors:
             messagebox.showwarning("Some files could not be opened", "\n".join(errors))
 
@@ -153,7 +181,8 @@ class App:
         if self.pictures:
             self.pictures[self.index].name = self.entry.get()
 
-    def load_name(self):
+    def load_picture(self):
+        self.show_preview()
         self.root.focus_set()
         self.entry.configure(state="normal")
         self.entry.delete(0, "end")
@@ -164,9 +193,10 @@ class App:
         self.refresh()
 
     def move(self, delta):
+        # Each image keeps its own custom name when navigating the batch.
         self.remember()
         self.index += delta
-        self.load_name()
+        self.load_picture()
 
     def change(self, delta):
         self.scale = max(2, min(16, self.scale + delta))
@@ -175,7 +205,8 @@ class App:
 
     def refresh(self):
         n = len(self.pictures)
-        self.drop.configure(fg_color=LILAC, text="Select or drop images")
+        if not n:
+            self.drop.configure(fg_color=LILAC, text="Select or drop images")
         self.value.configure(text=f"{self.scale}×")
         self.count.configure(text=f"{self.index+1 if n else 0} / {n}")
         for button in self.controls:
@@ -187,7 +218,7 @@ class App:
         self.run.configure(text=f"Upscale all ({n})" if n > 1 else "Upscale")
         if n:
             pic = self.pictures[self.index]
-            self.drop.configure(text=shorten(pic.path.name, 37) + "\nClick or drop to replace selection")
+            self.drop.configure(text="Click or drop to replace selection")
             w, h = pic.width, pic.height
             self.details.configure(text=f"{w} × {h}    →    {w*self.scale} × {h*self.scale} px")
             if not self.busy:
@@ -236,6 +267,7 @@ class App:
             return
         source, target, overwrite = job
         self.status.configure(text=f"Upscaling {self.done+1} of {self.total}…")
+        # Export one file at a time on a worker. Only the main thread updates Tk.
         self.future = self.pool.submit(export, source, target, self.scale, overwrite)
         self.poll()
 

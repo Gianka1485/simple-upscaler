@@ -7,8 +7,17 @@ from PIL import Image
 EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp", ".bmp")
 
 
+def preview(path, bounds=(360, 280)):
+    """Fit a copy inside the preview panel without cropping the original."""
+    with Image.open(path) as image:
+        # Only the display copy is reduced. Export reopens the full-size file.
+        image.thumbnail(bounds, Image.Resampling.LANCZOS)
+        return image.convert("RGBA")
+
+
 @dataclass
 class Picture:
+    """Store dimensions and the editable name without holding a whole batch in RAM."""
     path: Path
     width: int
     height: int
@@ -40,6 +49,7 @@ class Picture:
 
 
 def plan(pictures, folder, scale):
+    # Validate the entire batch before writing any files.
     if type(scale) is not int or not 2 <= scale <= 16:
         raise ValueError("Choose a whole number from 2 to 16.")
     originals = {str(p.path.resolve()).casefold() for p in pictures}
@@ -66,6 +76,7 @@ def export(source, target, scale, replace=False):
         with Image.open(source) as image:
             size = (image.width * scale, image.height * scale)
             with image.convert("RGBA") as rgba:
+                # Nearest neighbor copies each pixel into a square of identical pixels.
                 with rgba.resize(size, Image.Resampling.NEAREST) as result:
                     with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as stream:
                         temp = Path(stream.name)

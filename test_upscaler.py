@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from PIL import Image
-from upscaler.images import Picture, plan, export
+from upscaler.images import Picture, plan, export, preview
 
 
 class UpscalerTests(unittest.TestCase):
@@ -17,6 +17,16 @@ class UpscalerTests(unittest.TestCase):
         image.save(self.source.with_suffix(".webp"), lossless=True)
         image.convert("RGB").save(self.source.with_suffix(".jpg"))
         self.pic = Picture.read(self.source)
+
+    def test_preview(self):
+        for size, expected in [((800, 400), (360, 180)), ((400, 800), (140, 280)),
+                               ((120, 80), (120, 80))]:
+            Image.new("RGBA", size, (30, 60, 90, 128)).save(self.source)
+            original = self.source.read_bytes()
+            thumbnail = preview(self.source)
+            self.assertEqual(thumbnail.size, expected)
+            self.assertEqual(thumbnail.getpixel((0, 0))[3], 128)
+            self.assertEqual(self.source.read_bytes(), original)
 
     def test_pixels(self):
         for suffix in [".png", ".jpg", ".webp"]:

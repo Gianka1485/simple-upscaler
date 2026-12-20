@@ -11,6 +11,13 @@ Alternatively, from the folder containing simple_upscaler.py run
     python -m pip install -r requirements.txt
     python simple_upscaler.py
 
+## Layout
+
+The left panel previews the selected image. Click it to select files or drop files on the window.
+The right panel controls scale, batch navigation, names and export. The arrows update both
+the preview and the current name. The dimensions under the preview show the original and
+the planned PNG size. Only the thumbnail is reduced to fit the panel.
+
 ## Workflow
 
 1. Drop one or more still images onto the window, or click the selection area. A new selection replaces the previous batch.
